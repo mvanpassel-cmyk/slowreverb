@@ -162,6 +162,8 @@
   .level-meter-bar.clip { background: #ff5a78; box-shadow: 0 0 10px #ff5a78; }
   .meter-hold { position: absolute; top: 0; left: 0; width: 2px; height: 100%; background: #fff; opacity: 0.85; }
   #recTimer { font-family: var(--lcd); font-size: 1.25rem; color: #ff7a93; min-width: 42px; }
+  #recTimer.counting { color: var(--peach); text-shadow: 0 0 12px rgba(255,184,107,0.6); }
+  .btn-record.counting { background: rgba(255,184,107,0.14); color: var(--peach); border-color: rgba(255,184,107,0.55); }
   #recDb { font-family: var(--lcd); font-size: 1.1rem; color: var(--muted); min-width: 70px; }
   #recDb.warn { color: #ff5a78; }
   .mic-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
@@ -350,6 +352,7 @@
     <div class="record-row">
       <span class="record-label">🎙 Or record</span>
       <button class="btn btn-record" id="recBtn">⏺ Record</button>
+      <button class="tog" id="countInBtn" aria-pressed="false" title="Four clicks over 2 seconds before the recording starts">Count-in 2 s</button>
       <span id="recTimer" class="hidden">0:00</span>
       <div class="level-meter-wrap hidden" id="meterWrap"><div class="level-meter-bar" id="meterBar"></div><div class="meter-hold" id="meterHold"></div></div>
       <span id="recDb" class="hidden"></span>
@@ -1402,7 +1405,53 @@ $('micMode').addEventListener('change', () => lsSet('sr.micMode', $('micMode').v
 if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', refreshMics);
 refreshMics();
 
-$('recBtn').addEventListener('click', () => { if (rec) stopRecording(); else startRecording(); });
+/* ── Count-in: mic opens first, four clicks over 2 s (120 BPM, beat 1 accented), then capture
+   starts on the next downbeat — the clicks themselves never end up in the take. */
+const COUNT_IN = 2, COUNT_BEATS = 4;
+let countInOn = lsGet('sr.countIn') !== '0';
+function syncCountInUI() { const b = $('countInBtn'); b.classList.toggle('on', countInOn); b.setAttribute('aria-pressed', countInOn); }
+$('countInBtn').addEventListener('click', () => { countInOn = !countInOn; lsSet('sr.countIn', countInOn ? '1' : '0'); syncCountInUI(); });
+syncCountInUI();
+function countClick(ctx, when, accent) {
+  const o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+  o.type = 'triangle'; o.frequency.setValueAtTime(accent ? 1320 : 990, when);
+  o.frequency.exponentialRampToValueAtTime(accent ? 880 : 660, when + 0.06);
+  f.type = 'lowpass'; f.frequency.value = 4000;
+  g.gain.setValueAtTime(0.0001, when); g.gain.exponentialRampToValueAtTime(accent ? 0.5 : 0.32, when + 0.003);
+  g.gain.exponentialRampToValueAtTime(0.0001, when + 0.09);
+  o.connect(f); f.connect(g); g.connect(ctx.destination);
+  o.start(when); o.stop(when + 0.1);
+  return o;
+}
+function runCountIn(r, ctx) {
+  return new Promise(resolve => {
+    const beat = COUNT_IN / COUNT_BEATS, t0 = ctx.currentTime + 0.06;
+    r.counting = true; r.countNodes = []; r.countTimers = [];
+    for (let i = 0; i < COUNT_BEATS; i++) {
+      r.countNodes.push(countClick(ctx, t0 + i * beat, i === 0));
+      r.countTimers.push(setTimeout(() => { if (!r.cancelled) $('recTimer').textContent = String(i + 1); }, 60 + i * beat * 1000));
+    }
+    r.countTimers.push(setTimeout(() => { r.counting = false; resolve(!r.cancelled); }, 60 + COUNT_IN * 1000));
+    r.countResolve = resolve;
+  });
+}
+function cancelCountIn() {
+  const r = rec; if (!r || !r.counting) return;
+  r.cancelled = true; r.counting = false;
+  r.countTimers.forEach(clearTimeout); r.countNodes.forEach(o => { try { o.stop(); } catch (e) {} });
+  cancelAnimationFrame(recAnim);
+  try { r.src.disconnect(); } catch (e) {}
+  r.stream.getTracks().forEach(t => t.stop());
+  audioMode('playback'); rec = null;
+  $('recBtn').textContent = '⏺ Record'; $('recBtn').classList.remove('counting');
+  ['recTimer', 'meterWrap', 'recDb'].forEach(k => $(k).classList.add('hidden'));
+  $('recTimer').classList.remove('counting');
+  $('meterBar').style.width = '0%'; $('micSel').disabled = $('micMode').disabled = false;
+  $('fileName').textContent = 'Count-in cancelled.';
+  if (r.countResolve) r.countResolve(false);
+}
+
+$('recBtn').addEventListener('click', () => { if (rec && rec.counting) cancelCountIn(); else if (rec) stopRecording(); else startRecording(); });
 async function startRecording() {
   if (rec) return;
   const ctx = getCtx();
@@ -1441,6 +1490,21 @@ async function startRecording() {
       r.chunks.push(ch); r.frames += ch[0].length;
     };
   }
+  const lbl = track ? track.label : '';
+  if (countInOn) {
+    // Mic is open (meter live, so levels can be checked) but nothing is captured yet.
+    rec = r;
+    $('recBtn').textContent = '✕ Cancel'; $('recBtn').classList.add('counting');
+    ['recTimer', 'meterWrap', 'recDb'].forEach(k => $(k).classList.remove('hidden'));
+    $('recTimer').classList.add('counting'); $('recTimer').textContent = '';
+    $('micSel').disabled = $('micMode').disabled = true;
+    $('fileName').textContent = `⏱ Count-in · ${lbl || 'microphone'}…`;
+    animateMeter();
+    const go = await runCountIn(r, ctx);
+    if (!go || rec !== r) return;
+    $('recBtn').classList.remove('counting'); $('recTimer').classList.remove('counting');
+    r.t0 = performance.now(); r.maxPeak = 0;
+  }
   src.connect(r.node); r.node.connect(sink);
   rec = r;
   $('recBtn').textContent = '⏹ Stop recording'; $('recBtn').classList.add('recording');
@@ -1448,11 +1512,10 @@ async function startRecording() {
   $('micSel').disabled = $('micMode').disabled = true;
   r.timer = setInterval(() => { $('recTimer').textContent = formatTime((performance.now() - r.t0) / 1000); }, 250);
   $('recTimer').textContent = '0:00';
-  const lbl = track ? track.label : '';
   $('fileName').textContent = `🔴 Recording · ${lbl || 'microphone'}${st.sampleRate ? ' · ' + (st.sampleRate / 1000).toFixed(1) + ' kHz' : ''}${voice ? ' · voice filter' : ' · raw'}`;
   micHint({ label: lbl, sampleRate: st.sampleRate });
   refreshMics();
-  animateMeter();
+  cancelAnimationFrame(recAnim); animateMeter();
 }
 function stopRecording() {
   const r = rec; if (!r || r.stopping) return;
