@@ -31,7 +31,7 @@
     --peach: #ffb86b;
     --text: #f1e9ff;
     --muted: #9d8fc4;
-    --dim: #5e5287;
+    --dim: #8f83bd;
     --sun: linear-gradient(180deg, #ffd27f 0%, #ff9a8b 35%, #ff71ce 65%, #b967ff 100%);
     --ui: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     --lcd: 'VT323', ui-monospace, 'SF Mono', Menlo, monospace;
@@ -167,7 +167,7 @@
   #recDb { font-family: var(--lcd); font-size: 1.1rem; color: var(--muted); min-width: 70px; }
   #recDb.warn { color: #ff5a78; }
   .mic-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
-  .select-sm { padding: 6px 10px; font-size: 0.8rem; border-radius: 9px; max-width: 280px; }
+  .select.select-sm { padding: 6px 28px 6px 10px; font-size: 0.8rem; border-radius: 9px; max-width: 280px; }
   #micHint { font-size: 0.76rem; color: var(--peach); }
 
   /* ── Clean-up ───────────────────────────────────────────────────────── */
@@ -298,8 +298,9 @@
   /* ── Export ─────────────────────────────────────────────────────────── */
   .export-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .select {
-    font-family: var(--ui); background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); color: var(--text);
-    padding: 9px 12px; border-radius: 11px; font-size: 0.86rem; outline: none;
+    -webkit-appearance: none; appearance: none;
+    font-family: var(--ui); background: rgba(255,255,255,0.05) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23b9aee6' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 10px center; border: 1px solid rgba(255,255,255,0.12); color: var(--text);
+    padding: 9px 28px 9px 12px; border-radius: 11px; font-size: 0.86rem; outline: none;
   }
   .select:focus-visible { border-color: var(--cyan); }
   .select option { background: var(--card-solid); }
@@ -319,6 +320,8 @@
     .btn { padding: 10px 14px; }
     input[type=range]::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; }
   }
+/* iPhone: fields under 16px make Safari zoom in when tapped */
+@media (pointer:coarse){input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]),select,textarea{font-size:16px!important}}
 </style>
 </head>
 <body>
